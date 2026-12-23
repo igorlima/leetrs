@@ -540,7 +540,8 @@ mod tests {
                 .filters
                 .topics
                 .filtered_topics
-                .contains(&"Array".to_string())
+                .iter()
+                .any(|topic| topic == "Array")
         );
 
         // First Esc exits search mode to Normal mode in topic filter

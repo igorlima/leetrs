@@ -212,6 +212,23 @@ show_description = true
 solutions_dir = "~/Documents/LeetCode"
 ```
 
+Configuration can also be updated without editing the file:
+
+```bash
+leetrs config set editor code
+leetrs config set language rust
+leetrs config set show_description false
+leetrs config set solutions_dir ~/Documents/LeetCode
+leetrs config get
+leetrs config list
+```
+
+The same values can be persisted with global flags, for example:
+
+```bash
+leetrs --editor nvim --language python3 --show-description=true --solutions-dir ~/leetcode tui
+```
+
 ---
 
 ## ⚡ Quick Start
@@ -257,6 +274,7 @@ leetrs submit two_sum.rs
 | `test`       | `<file> [-c, --cases <input> \| --cases-file <path>]`     | Tests local solution file against sample test cases without official submission.                                                                   |
 | `submit`     | `<file>`                                                  | Submits solution file to LeetCode for full judging and statistics.                                                                                 |
 | `status`     | —                                                         | Displays active authentication state and token information.                                                                                        |
+| `config`     | `set <option> <value>` / `get`                            | Persistently update or display configuration options.                                                                                              |
 | `completion` | `<shell>`                                                 | Generates shell autocomplete scripts (`bash`, `zsh`, `fish`, `elvish`, `powershell`, `nushell`).                    |
 
 ---

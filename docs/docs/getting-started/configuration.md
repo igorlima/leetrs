@@ -47,6 +47,28 @@ language = "python3"
 show_description = true
 ```
 
+## ⚡ Update Configuration from the CLI
+
+Configuration can be changed without editing the TOML file manually:
+
+```bash
+leetrs config set editor code
+leetrs config set language rust
+leetrs config set show_description false
+leetrs config set solutions_dir ~/leetcode
+```
+
+Use `leetrs config get` to print the current configuration. The same values can be
+persisted with global flags:
+
+```bash
+leetrs --editor nvim --language python3 --show-description=true --solutions-dir ~/leetcode tui
+```
+
+Supported `language` values are `rust`, `python3`, `pythondata`, `mysql`,
+`postgresql`, and `javascript`. The `show_description` value must be `true` or
+`false`.
+
 ### Rust Developer Setup
 
 ```toml

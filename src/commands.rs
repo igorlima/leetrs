@@ -17,10 +17,38 @@ use crate::{
     auth::{LeetCodeCredentials, auto_extract_flow, manual_auth_flow},
     cache::CacheService,
     client::LeetCodeClient,
-    config::CONFIG,
+    config::{CONFIG, Config},
+    get_config_file,
     models::{Identifier, Language, ProblemSummary},
     picker::Picker,
 };
+
+pub fn handle_config_set(option: &str, value: &str) -> std::result::Result<(), String> {
+    let mut config = Config::new().map_err(|e| format!("Failed to load config: {}", e))?;
+    config.set_option(option, value)?;
+    config
+        .save()
+        .map_err(|e| format!("Failed to save config: {}", e))?;
+    println!("✅ Updated {}.", option.replace('_', "-"));
+    Ok(())
+}
+
+pub fn handle_config_get() -> std::result::Result<(), String> {
+    let config = Config::new().map_err(|e| format!("Failed to load config: {}", e))?;
+    let output = toml::to_string_pretty(&config)
+        .map_err(|e| format!("Failed to serialize config: {}", e))?;
+    println!("Config file: {}", get_config_file().display());
+    print!("{}", output);
+    Ok(())
+}
+
+pub fn handle_config_list() {
+    println!("Available configuration options:");
+    println!("  editor           Editor command (nvim, vim, or code)");
+    println!("  language         Code stub language");
+    println!("  show_description Whether to open the problem description");
+    println!("  solutions_dir    Directory for problem files");
+}
 
 /// Builds a [`Picker`] from stored credentials, returning an error if the
 /// user has not authenticated yet.

@@ -21,6 +21,19 @@ struct Cli {
     #[arg(short, long, global = true)]
     verbose: bool,
 
+    /// Persistently override the editor command
+    #[arg(long, global = true)]
+    editor: Option<String>,
+    /// Persistently override the default language
+    #[arg(long = "language", global = true, id = "config_language")]
+    config_language: Option<String>,
+    /// Persistently override whether descriptions open alongside code
+    #[arg(long, global = true)]
+    show_description: Option<bool>,
+    /// Persistently override the solutions directory
+    #[arg(long, global = true)]
+    solutions_dir: Option<PathBuf>,
+
     #[command(subcommand)]
     command: Option<Commands>,
 }
@@ -77,6 +90,21 @@ enum Commands {
     /// Clean and invalidate local cache, problem data, and stored credentials
     #[command(alias = "reset")]
     Clean,
+    /// Read or persist configuration options
+    Config {
+        #[command(subcommand)]
+        command: ConfigCommands,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum ConfigCommands {
+    /// Persist one configuration option
+    Set { option: String, value: String },
+    /// Print the current configuration
+    Get,
+    /// List all configurable options
+    List,
 }
 
 /// Parses a CLI identifier argument as either a numeric problem ID or a slug string.
@@ -98,7 +126,39 @@ async fn main() -> anyhow::Result<()> {
     }
     let _ = builder.try_init();
 
-    let config = Config::new().expect("Error parsing config file");
+    let mut config = Config::new().expect("Error parsing config file");
+    let has_overrides = cli.editor.is_some()
+        || cli.config_language.is_some()
+        || cli.show_description.is_some()
+        || cli.solutions_dir.is_some();
+    if let Some(editor) = cli.editor.as_deref() {
+        config
+            .set_option("editor", editor)
+            .map_err(anyhow::Error::msg)?;
+    }
+    if let Some(language) = &cli.config_language {
+        config
+            .set_option("language", language)
+            .map_err(anyhow::Error::msg)?;
+    }
+    if let Some(show_description) = cli.show_description {
+        config
+            .set_option("show_description", &show_description.to_string())
+            .map_err(anyhow::Error::msg)?;
+    }
+    if let Some(solutions_dir) = &cli.solutions_dir {
+        config
+            .set_option(
+                "solutions_dir",
+                solutions_dir
+                    .to_str()
+                    .ok_or_else(|| anyhow::anyhow!("solutions_dir must be valid UTF-8"))?,
+            )
+            .map_err(anyhow::Error::msg)?;
+    }
+    if has_overrides {
+        config.save()?;
+    }
     CONFIG.set(config).expect("Config already initialized");
 
     match &cli.command {
@@ -150,6 +210,19 @@ async fn main() -> anyhow::Result<()> {
                 eprintln!("❌ {}", e);
             }
         }
+        Some(Commands::Config { command }) => match command {
+            ConfigCommands::Set { option, value } => {
+                if let Err(e) = commands::handle_config_set(option, value) {
+                    eprintln!("❌ {}", e);
+                }
+            }
+            ConfigCommands::Get => {
+                if let Err(e) = commands::handle_config_get() {
+                    eprintln!("❌ {}", e);
+                }
+            }
+            ConfigCommands::List => commands::handle_config_list(),
+        },
         None => commands::open_tui(&None).await,
     };
 
@@ -336,6 +409,56 @@ mod tests {
 
         let cli_reset = Cli::try_parse_from(["leetrs", "reset"]).unwrap();
         assert!(matches!(cli_reset.command, Some(Commands::Clean)));
+    }
+
+    #[test]
+    fn test_parse_config_commands() {
+        let cli = Cli::try_parse_from(["leetrs", "config", "set", "editor", "code"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Commands::Config {
+                command: ConfigCommands::Set { option, value }
+            }) if option == "editor" && value == "code"
+        ));
+
+        let cli = Cli::try_parse_from(["leetrs", "config", "get"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Commands::Config {
+                command: ConfigCommands::Get
+            })
+        ));
+
+        let cli = Cli::try_parse_from(["leetrs", "config", "list"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Commands::Config {
+                command: ConfigCommands::List
+            })
+        ));
+    }
+
+    #[test]
+    fn test_parse_persistent_config_flags() {
+        let cli = Cli::try_parse_from([
+            "leetrs",
+            "--editor",
+            "code",
+            "--language",
+            "python3",
+            "--show-description",
+            "false",
+            "--solutions-dir",
+            "~/leetcode",
+            "tui",
+        ])
+        .unwrap();
+
+        assert_eq!(cli.editor.as_deref(), Some("code"));
+        assert_eq!(cli.config_language.as_deref(), Some("python3"));
+        assert_eq!(cli.show_description, Some(false));
+        assert_eq!(cli.solutions_dir, Some(PathBuf::from("~/leetcode")));
+        assert!(matches!(cli.command, Some(Commands::Tui { .. })));
     }
 
     #[test]

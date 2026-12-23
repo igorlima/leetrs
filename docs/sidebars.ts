@@ -24,6 +24,7 @@ const sidebars: SidebarsConfig = {
       items: [
         'cli-reference/overview',
         'cli-reference/auth-and-status',
+        'cli-reference/config',
         'cli-reference/tui',
         'cli-reference/pick',
         'cli-reference/daily',

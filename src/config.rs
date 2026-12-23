@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::get_config_file;
 
+pub const CONFIG_OPTIONS: &[&str] = &["editor", "language", "show_description", "solutions_dir"];
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Config {
     pub editor: Option<String>,
@@ -36,24 +38,70 @@ impl Config {
     pub fn new() -> Result<Self> {
         let config_path = get_config_file();
         if !config_path.exists() {
-            if let Some(parent) = config_path.parent() {
-                fs::create_dir_all(parent).with_context(|| {
-                    format!("Failed to create config directory at {:?}", parent)
-                })?;
-            }
-
-            let default_config = Self::default();
-            let default_toml = toml::to_string_pretty(&default_config)
-                .context("Failed to serialize default config to TOML")?;
-
-            fs::write(&config_path, default_toml).with_context(|| {
-                format!("Failed to create default config file at {:?}", config_path)
-            })?;
+            Self::default().save()?;
         }
         let config_data = fs::read_to_string(&config_path)
             .with_context(|| format!("Failed to read config file at {:?}", config_path))?;
         let parsed: Self = toml::from_str(&config_data).context("Failed to parse TOML config")?;
         Ok(parsed)
+    }
+
+    pub fn save(&self) -> Result<()> {
+        let config_path = get_config_file();
+        if let Some(parent) = config_path.parent() {
+            fs::create_dir_all(parent)
+                .with_context(|| format!("Failed to create config directory at {:?}", parent))?;
+        }
+
+        let config_data =
+            toml::to_string_pretty(self).context("Failed to serialize config to TOML")?;
+        fs::write(&config_path, config_data)
+            .with_context(|| format!("Failed to write config file at {:?}", config_path))?;
+        Ok(())
+    }
+
+    pub fn set_option(&mut self, option: &str, value: &str) -> std::result::Result<(), String> {
+        match option {
+            "editor" => {
+                if value.is_empty() {
+                    return Err("editor cannot be empty".to_string());
+                }
+                self.editor = Some(value.to_string());
+            }
+            "language" => {
+                if !matches!(
+                    value,
+                    "rust" | "python3" | "pythondata" | "mysql" | "postgresql" | "javascript"
+                ) {
+                    return Err(format!(
+                        "unsupported language '{}'; expected rust, python3, pythondata, mysql, postgresql, or javascript",
+                        value
+                    ));
+                }
+                self.language = Some(value.to_string());
+            }
+            "show_description" | "show-description" => {
+                self.show_description = Some(
+                    value
+                        .parse()
+                        .map_err(|_| "show_description must be true or false".to_string())?,
+                );
+            }
+            "solutions_dir" | "solutions-dir" => {
+                if value.is_empty() {
+                    return Err("solutions_dir cannot be empty".to_string());
+                }
+                self.solutions_dir = Some(PathBuf::from(value));
+            }
+            _ => {
+                return Err(format!(
+                    "unknown config option '{}'; expected one of: {}",
+                    option,
+                    CONFIG_OPTIONS.join(", ")
+                ));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -116,5 +164,21 @@ mod tests {
         assert_eq!(config.solutions_dir, None);
         let config: Config = toml::from_str("solutions_dir = \"~/lc\"").unwrap();
         assert_eq!(config.solutions_dir, Some(PathBuf::from("~/lc")));
+    }
+
+    #[test]
+    fn set_option_updates_and_validates_values() {
+        let mut config = Config::default();
+        config.set_option("editor", "code").unwrap();
+        config.set_option("language", "rust").unwrap();
+        config.set_option("show-description", "false").unwrap();
+        config.set_option("solutions_dir", "~/leetcode").unwrap();
+
+        assert_eq!(config.editor.as_deref(), Some("code"));
+        assert_eq!(config.language.as_deref(), Some("rust"));
+        assert_eq!(config.show_description, Some(false));
+        assert_eq!(config.solutions_dir, Some(PathBuf::from("~/leetcode")));
+        assert!(config.set_option("language", "go").is_err());
+        assert!(config.set_option("show_description", "maybe").is_err());
     }
 }

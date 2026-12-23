@@ -253,11 +253,12 @@ mod tests {
     fn topic_filter_state_loads_topics_from_file() {
         let state = TopicFilterState::new();
         assert!(!state.all_topics.is_empty());
-        assert!(state.all_topics.contains(&"Array".to_string()));
+        assert!(state.all_topics.iter().any(|topic| topic == "Array"));
         assert!(
             state
                 .all_topics
-                .contains(&"Dynamic Programming".to_string())
+                .iter()
+                .any(|topic| topic == "Dynamic Programming")
         );
         assert_eq!(state.cursor(), 0);
     }

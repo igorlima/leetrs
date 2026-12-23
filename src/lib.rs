@@ -33,6 +33,8 @@ pub mod tui;
 
 pub mod config;
 
+pub(crate) mod naming;
+
 /// Returns the path to `~/.config/leetrs/config.toml`, creating the directory if needed.
 pub fn get_config_file() -> PathBuf {
     let path = get_config_path().join("config.toml");

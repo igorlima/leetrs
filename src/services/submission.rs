@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::config::solutions_dir;
+use crate::naming::slug_from_solution_stem;
 
 use crate::{
     client::{LeetCodeApi, LeetCodeClient},
@@ -170,7 +171,7 @@ impl<C: LeetCodeApi> SubmissionService<C> {
             .unwrap_or_default()
             .to_str()
             .unwrap_or_default();
-        let slug = file_stem.replace('_', "-");
+        let slug = slug_from_solution_stem(file_stem);
         let language = Language::from_extension(
             path.extension()
                 .and_then(|s| s.to_str())

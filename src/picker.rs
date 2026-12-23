@@ -8,6 +8,7 @@ use crate::config::{CONFIG, solutions_dir};
 use crate::error::EngineError;
 use crate::format::format_result;
 use crate::models::{Identifier, ProblemSummary, UserDetail};
+use crate::naming::solution_stem;
 use crate::services::submission::SubmissionService;
 use crate::{
     client::{LeetCodeApi, LeetCodeClient},
@@ -43,9 +44,10 @@ impl<C: LeetCodeApi + Clone + Send + Sync + 'static> Picker<C> {
     /// and language-specific code stub to disk, and returns their paths.
     ///
     /// # Existing Files & Migration Policy
-    /// If both code and description files already exist on disk (slug-based match),
-    /// they are returned immediately without network access. Existing files are
-    /// intentionally left unmodified to safeguard user code. Legacy files containing
+    /// If both code and description files already exist on disk, they are
+    /// returned immediately without network access.
+    /// Existing files are intentionally left unmodified to safeguard user code.
+    /// Legacy files containing
     /// the older internal `question_id` in their comment headers remain fully
     /// compatible because submission and testing resolve the problem metadata
     /// dynamically via the filename slug, not from the comment header.
@@ -76,30 +78,36 @@ impl<C: LeetCodeApi + Clone + Send + Sync + 'static> Picker<C> {
         // without rewriting comment headers.
         let dir = solutions_dir();
 
-        let cached_slug = if let Identifier::Number(num) = identifier {
-            if let Ok(Some(problems)) = self.cache.read::<Vec<ProblemSummary>>("data.json") {
-                problems.into_iter().find(|p| p.id == *num).map(|p| p.slug)
-            } else {
-                None
-            }
-        } else {
-            None
-        };
+        let cached_problem = self
+            .cache
+            .read::<Vec<ProblemSummary>>("data.json")
+            .ok()
+            .flatten()
+            .and_then(|problems| match identifier {
+                Identifier::Number(num) => problems.into_iter().find(|p| p.id == *num),
+                Identifier::String(slug) => problems.into_iter().find(|p| p.slug == *slug),
+            });
 
         let early_slug = match identifier {
             Identifier::String(ident) => Some(ident.as_str()),
-            Identifier::Number(_) => cached_slug.as_deref(),
+            Identifier::Number(_) => cached_problem.as_ref().map(|p| p.slug.as_str()),
         };
 
         if let Some(slug) = early_slug {
             let snake_slug = slug.replace("-", "_");
-            let code_path = dir.join(format!("{}.{}", snake_slug, language.code_extension()));
-            let desc_path = dir.join(format!("{}.md", snake_slug));
-            if code_path.exists() && desc_path.exists() {
-                return Ok((
-                    code_path.display().to_string(),
-                    desc_path.display().to_string(),
-                ));
+            let mut stems = vec![snake_slug];
+            if let Some(problem) = &cached_problem {
+                stems.insert(0, solution_stem(&problem.id.to_string(), &problem.slug));
+            }
+            for stem in stems {
+                let code_path = dir.join(format!("{}.{}", stem, language.code_extension()));
+                let desc_path = dir.join(format!("{}.md", stem));
+                if code_path.exists() && desc_path.exists() {
+                    return Ok((
+                        code_path.display().to_string(),
+                        desc_path.display().to_string(),
+                    ));
+                }
             }
         }
 
@@ -145,10 +153,19 @@ impl<C: LeetCodeApi + Clone + Send + Sync + 'static> Picker<C> {
             }
         };
 
-        // determine filenames (converting kebab-case to snake_case)
-        let snake_slug = question.title_slug.replace("-", "_");
-        let code_path = dir.join(format!("{}.{}", snake_slug, language.code_extension()));
-        let desc_path = dir.join(format!("{}.md", snake_slug));
+        let stem = solution_stem(&question.question_frontend_id, &question.title_slug);
+        let legacy_stem = question.title_slug.replace("-", "_");
+        let new_code_path = dir.join(format!("{}.{}", stem, language.code_extension()));
+        let new_desc_path = dir.join(format!("{}.md", stem));
+        let legacy_code_path = dir.join(format!("{}.{}", legacy_stem, language.code_extension()));
+        let legacy_desc_path = dir.join(format!("{}.md", legacy_stem));
+        let (code_path, desc_path) = if !new_code_path.exists()
+            && (legacy_code_path.exists() || legacy_desc_path.exists())
+        {
+            (legacy_code_path, legacy_desc_path)
+        } else {
+            (new_code_path, new_desc_path)
+        };
 
         // Never overwrite an existing code file: protect user code.
         let mut generated = false;

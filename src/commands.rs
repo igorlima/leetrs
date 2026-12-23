@@ -19,6 +19,7 @@ use crate::{
     client::LeetCodeClient,
     config::CONFIG,
     models::{Identifier, Language, ProblemSummary},
+    naming::slug_from_solution_stem,
     picker::Picker,
 };
 
@@ -466,12 +467,12 @@ pub async fn pick_and_open(
     Ok(())
 }
 
-/// Derives the problem slug from a description file path (e.g. "two_sum.md" -> "two-sum").
+/// Derives the problem slug from a description file path (e.g. "0001_two_sum.md" -> "two-sum").
 pub fn slug_from_path(path: &str) -> String {
     Path::new(path)
         .file_stem()
         .and_then(|s| s.to_str())
-        .map(|s| s.replace('_', "-"))
+        .map(slug_from_solution_stem)
         .unwrap_or_default()
 }
 
@@ -599,6 +600,7 @@ mod tests {
     #[test]
     fn test_slug_from_path_and_problem_url() {
         assert_eq!(slug_from_path("two_sum.md"), "two-sum");
+        assert_eq!(slug_from_path("0001_two_sum.md"), "two-sum");
         assert_eq!(
             slug_from_path("/path/to/longest_palindromic_substring.md"),
             "longest-palindromic-substring"

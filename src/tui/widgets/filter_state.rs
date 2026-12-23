@@ -1,4 +1,4 @@
-//! Filter state — difficulty, topic, and fuzzy-search filter logic.
+//! Filter state — difficulty, topic, solved-status, and fuzzy-search filter logic.
 use std::collections::HashSet;
 
 use fuzzy_matcher::{FuzzyMatcher, skim::SkimMatcherV2};
@@ -33,6 +33,14 @@ pub enum TopicInputMode {
     #[default]
     Normal,
     Editing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SolvedFilter {
+    Unsolved,
+    Solved,
+    #[default]
+    All,
 }
 
 /// Topic filter overlay state — a sorted list of all known topics and the
@@ -179,6 +187,7 @@ impl Default for TopicFilterState {
 pub struct FilterState {
     pub difficulty: Option<u8>,
     pub topics: TopicFilterState,
+    pub solved: SolvedFilter,
 }
 
 impl FilterState {
@@ -186,6 +195,7 @@ impl FilterState {
         Self {
             difficulty: None,
             topics: TopicFilterState::new(),
+            solved: SolvedFilter::default(),
         }
     }
     /// Returns the sorted list of indices into `problems` that survive all
@@ -207,6 +217,12 @@ impl FilterState {
                 if !matches_topic {
                     return false;
                 }
+            }
+            match self.solved {
+                SolvedFilter::All => {}
+                SolvedFilter::Unsolved if p.status.as_deref() == Some("ac") => return false,
+                SolvedFilter::Solved if p.status.as_deref() != Some("ac") => return false,
+                SolvedFilter::Unsolved | SolvedFilter::Solved => {}
             }
             true
         });
@@ -234,6 +250,22 @@ impl FilterState {
             self.difficulty = Some(difficulty);
         } else {
             self.difficulty = None;
+        }
+    }
+
+    pub fn cycle_solved_filter(&mut self) {
+        self.solved = match self.solved {
+            SolvedFilter::Unsolved => SolvedFilter::Solved,
+            SolvedFilter::Solved => SolvedFilter::All,
+            SolvedFilter::All => SolvedFilter::Unsolved,
+        };
+    }
+
+    pub fn solved_filter_label(&self) -> &'static str {
+        match self.solved {
+            SolvedFilter::Unsolved => "Unsolved",
+            SolvedFilter::Solved => "Solved",
+            SolvedFilter::All => "All",
         }
     }
 }
@@ -338,6 +370,63 @@ mod tests {
         filters.topics.selected_topics.insert("Array".to_string());
         let matched = filters.apply(&problems, "");
         assert_eq!(matched, vec![0]);
+    }
+
+    #[test]
+    fn filter_state_cycles_and_applies_solved_filter() {
+        let mut filters = FilterState::default();
+        let problems = vec![
+            ProblemSummary {
+                id: 1,
+                acceptance: 50.0,
+                accepted: 100,
+                difficulty: 1,
+                slug: "solved".to_string(),
+                status: Some("ac".to_string()),
+                submitted: 200,
+                title: "Solved".to_string(),
+                is_paid: false,
+                topics: vec![],
+            },
+            ProblemSummary {
+                id: 2,
+                acceptance: 40.0,
+                accepted: 80,
+                difficulty: 1,
+                slug: "unsolved".to_string(),
+                status: Some("notac".to_string()),
+                submitted: 200,
+                title: "Unsolved".to_string(),
+                is_paid: false,
+                topics: vec![],
+            },
+            ProblemSummary {
+                id: 3,
+                acceptance: 30.0,
+                accepted: 60,
+                difficulty: 1,
+                slug: "untouched".to_string(),
+                status: None,
+                submitted: 0,
+                title: "Untouched".to_string(),
+                is_paid: false,
+                topics: vec![],
+            },
+        ];
+
+        assert_eq!(filters.apply(&problems, ""), vec![0, 1, 2]);
+
+        filters.cycle_solved_filter();
+        assert_eq!(filters.solved_filter_label(), "Unsolved");
+        assert_eq!(filters.apply(&problems, ""), vec![1, 2]);
+
+        filters.cycle_solved_filter();
+        assert_eq!(filters.solved_filter_label(), "Solved");
+        assert_eq!(filters.apply(&problems, ""), vec![0]);
+
+        filters.cycle_solved_filter();
+        assert_eq!(filters.solved_filter_label(), "All");
+        assert_eq!(filters.apply(&problems, ""), vec![0, 1, 2]);
     }
 
     #[test]

@@ -659,14 +659,61 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn pick_generates_prefixed_solution_files() {
+        let code_file = "0001_two_sum.rs";
+        let desc_file = "0001_two_sum.md";
+        let _ = fs::remove_file(code_file);
+        let _ = fs::remove_file(desc_file);
+
+        let mock_question = Question {
+            question_id: "13".to_string(),
+            question_frontend_id: "1".to_string(),
+            title_slug: "two-sum".to_string(),
+            title: "Two Sum".to_string(),
+            content: "<p>Given an array of integers.</p>".to_string(),
+            example_test_cases: "".to_string(),
+            code_snippets: vec![QuestionSnippet {
+                lang_slug: "rust".to_string(),
+                code: "impl Solution {}".to_string(),
+            }],
+        };
+
+        let picker = Picker::new(MockLeetCodeClient {
+            question: mock_question,
+        });
+        let result = picker
+            .pick(&Identifier::Number(1), &Some(Language::Rust))
+            .await
+            .unwrap();
+
+        assert_eq!(result.0, code_file);
+        assert_eq!(result.1, desc_file);
+        assert!(Path::new(code_file).exists());
+        assert!(Path::new(desc_file).exists());
+        assert!(
+            fs::read_to_string(code_file)
+                .unwrap()
+                .starts_with("// id=1 slug=two-sum lang=rust")
+        );
+        assert!(
+            fs::read_to_string(desc_file)
+                .unwrap()
+                .starts_with("# Two Sum")
+        );
+
+        let _ = fs::remove_file(code_file);
+        let _ = fs::remove_file(desc_file);
+    }
+
+    #[tokio::test]
     async fn pick_by_id_fast_path_when_in_cache_skips_network() {
         let temp_dir =
             std::env::temp_dir().join(format!("leetrs-picker-test-{}", std::process::id()));
         let _ = fs::create_dir_all(&temp_dir);
         let cache = CacheService::with_dir(temp_dir.clone());
 
-        let code_file = "test_fast_path_problem.rs";
-        let desc_file = "test_fast_path_problem.md";
+        let code_file = "7777_test_fast_path_problem.rs";
+        let desc_file = "7777_test_fast_path_problem.md";
         let _ = fs::remove_file(code_file);
         let _ = fs::remove_file(desc_file);
 

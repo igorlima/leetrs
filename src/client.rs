@@ -120,6 +120,36 @@ pub trait LeetCodeApi {
     ) -> impl std::future::Future<Output = Result<crate::models::ActiveDailyQuestion>> + Send;
 }
 
+#[derive(serde::Deserialize, Debug)]
+struct ProblemListResponse {
+    stat_status_pairs: Option<Vec<StatStatusPair>>,
+}
+
+#[derive(serde::Deserialize, Debug)]
+struct StatStatusPair {
+    stat: Option<StatItem>,
+    difficulty: Option<DifficultyItem>,
+    status: Option<String>,
+    paid_only: Option<bool>,
+}
+
+#[derive(serde::Deserialize, Debug)]
+struct StatItem {
+    question_id: Option<u64>,
+    frontend_question_id: Option<u64>,
+    #[serde(rename = "question__title")]
+    question_title: Option<String>,
+    #[serde(rename = "question__title_slug")]
+    question_title_slug: Option<String>,
+    total_acs: Option<u64>,
+    total_submitted: Option<u64>,
+}
+
+#[derive(serde::Deserialize, Debug)]
+struct DifficultyItem {
+    level: Option<u64>,
+}
+
 /// A configured `reqwest` HTTP client that authenticates every request with
 /// the user's LeetCode session cookies and CSRF token.
 ///
@@ -157,6 +187,8 @@ impl LeetCodeClient {
         let client = Client::builder()
             .default_headers(headers)
             .cookie_store(true)
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .timeout(std::time::Duration::from_secs(30))
             .build()?;
 
         Ok(Self {
@@ -243,10 +275,15 @@ impl LeetCodeClient {
 
         Ok(response.question)
     }
+
     /// Fetch a specific problem's details and boilerplate using its numerical ID
     pub async fn get_question_by_id(&self, id: u64) -> Result<Question> {
         let url = "https://leetcode.com/api/problems/all/";
+        let slug = self.get_slug_by_id_from_url(id, url).await?;
+        self.get_question_by_slug(&slug).await
+    }
 
+    pub(crate) async fn get_slug_by_id_from_url(&self, id: u64, url: &str) -> Result<String> {
         let response = self.http_client.get(url).send().await?;
 
         if !response.status().is_success() {
@@ -256,34 +293,23 @@ impl LeetCodeClient {
             )));
         }
 
-        let json_data: serde_json::Value = response.json().await?;
+        let list_response: ProblemListResponse = response.json().await?;
         let mut target_slug = None;
 
-        // Traverse the generic JSON tree to find the matching ID
-        if let Some(pairs) = json_data
-            .get("stat_status_pairs")
-            .and_then(|v| v.as_array())
-        {
+        if let Some(pairs) = list_response.stat_status_pairs {
             for pair in pairs {
-                if let Some(stat) = pair.get("stat") {
-                    let current_id = stat.get("frontend_question_id").and_then(|v| v.as_u64());
-
-                    if current_id == Some(id)
-                        && let Some(slug) =
-                            stat.get("question__title_slug").and_then(|v| v.as_str())
-                    {
-                        target_slug = Some(slug.to_string());
-                        break;
-                    }
+                if let Some(stat) = pair.stat
+                    && stat.frontend_question_id == Some(id)
+                    && let Some(slug) = stat.question_title_slug
+                    && !slug.is_empty()
+                {
+                    target_slug = Some(slug);
+                    break;
                 }
             }
         }
 
-        let slug = target_slug
-            .ok_or_else(|| EngineError::GraphQL(format!("Problem with ID {} not found", id)))?;
-
-        // Chain directly into the slug fetcher, returning Result<Question>
-        self.get_question_by_slug(&slug).await
+        target_slug.ok_or_else(|| EngineError::GraphQL(format!("Problem with ID {} not found", id)))
     }
 
     /// Test raw code to a problem
@@ -536,6 +562,7 @@ impl LeetCodeClient {
             question_topic_tags: Edge,
         }
 
+        log::debug!("Fetching topic tags via GraphQL questionTopicTags...");
         let response: QuestionTopicWrapper = self.execute_graphql(query).await?;
         let response: Vec<QuestionTopics> = response
             .question_topic_tags
@@ -543,6 +570,7 @@ impl LeetCodeClient {
             .iter()
             .map(|edge| edge.node.clone())
             .collect();
+        log::debug!("Successfully loaded {} topic tags", response.len());
         Ok(response)
     }
 
@@ -554,7 +582,18 @@ impl LeetCodeClient {
         Vec<crate::models::ProblemSummary>,
         std::collections::HashMap<u64, u64>,
     )> {
-        let url = "https://leetcode.com/api/problems/all/";
+        self.get_problem_list_from_url("https://leetcode.com/api/problems/all/")
+            .await
+    }
+
+    pub(crate) async fn get_problem_list_from_url(
+        &self,
+        url: &str,
+    ) -> Result<(
+        Vec<crate::models::ProblemSummary>,
+        std::collections::HashMap<u64, u64>,
+    )> {
+        log::debug!("Fetching problem list from {}...", url);
 
         let response = self.http_client.get(url).send().await?;
 
@@ -565,54 +604,29 @@ impl LeetCodeClient {
             )));
         }
 
-        let json_data: serde_json::Value = response.json().await?;
+        let list_response: ProblemListResponse = response.json().await?;
 
-        if let Some(pairs) = json_data
-            .get("stat_status_pairs")
-            .and_then(|v| v.as_array())
-        {
+        if let Some(pairs) = list_response.stat_status_pairs {
             let mut problems = Vec::with_capacity(pairs.len());
             let mut id_map = std::collections::HashMap::with_capacity(pairs.len());
 
             for pair in pairs {
-                if let (Some(stat), Some(difficulty), Some(status), Some(paid_only)) = (
-                    pair.get("stat"),
-                    pair.get("difficulty"),
-                    pair.get("status"),
-                    pair.get("paid_only"),
-                ) {
-                    let internal_id = stat
-                        .get("question_id")
-                        .and_then(|v| v.as_u64())
-                        .unwrap_or(0);
-                    let frontend_id = stat
-                        .get("frontend_question_id")
-                        .and_then(|v| v.as_u64())
-                        .unwrap_or(0);
+                if let (Some(stat), Some(difficulty)) = (pair.stat, pair.difficulty) {
+                    let internal_id = stat.question_id.unwrap_or(0);
+                    let frontend_id = stat.frontend_question_id.unwrap_or(0);
 
-                    if internal_id > 0 && frontend_id > 0 {
+                    if let Some(slug) = stat.question_title_slug
+                        && !slug.is_empty()
+                        && internal_id > 0
+                        && frontend_id > 0
+                    {
                         id_map.insert(internal_id, frontend_id);
 
-                        let title = stat
-                            .get("question__title")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string();
-                        let slug = stat
-                            .get("question__title_slug")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string();
-                        let level = difficulty
-                            .get("level")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0) as u8;
-                        let status = status.as_str().map(String::from);
-                        let accepted = stat.get("total_acs").and_then(|v| v.as_u64()).unwrap_or(0);
-                        let submitted = stat
-                            .get("total_submitted")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0);
+                        let title = stat.question_title.unwrap_or_default();
+                        let level = difficulty.level.unwrap_or(0) as u8;
+                        let status = pair.status;
+                        let accepted = stat.total_acs.unwrap_or(0);
+                        let submitted = stat.total_submitted.unwrap_or(0);
                         // Guard against division by zero for problems with no submissions yet.
                         let acceptance = if submitted > 0 {
                             accepted as f64 / submitted as f64
@@ -629,7 +643,7 @@ impl LeetCodeClient {
                             submitted,
                             acceptance,
                             status,
-                            is_paid: paid_only.as_bool().unwrap_or(false),
+                            is_paid: pair.paid_only.unwrap_or(false),
                             topics: Vec::new(),
                         });
                     }
@@ -637,6 +651,10 @@ impl LeetCodeClient {
             }
             // The API returns them sorted by ID descending by default, let's sort ascending
             problems.sort_by_key(|p| p.id);
+            log::debug!(
+                "Successfully loaded {} problems from LeetCode",
+                problems.len()
+            );
             return Ok((problems, id_map));
         }
         Err(EngineError::Other(
@@ -733,121 +751,4 @@ impl LeetCodeApi for LeetCodeClient {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    #[tokio::test]
-    async fn test_poll_check_times_out_when_pending() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-
-        tokio::spawn(async move {
-            loop {
-                if let Ok((mut socket, _)) = listener.accept().await {
-                    let mut buf = [0u8; 1024];
-                    let _ = socket.read(&mut buf).await;
-                    let body = r#"{"state":"PENDING"}"#;
-                    let resp = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                        body.len(),
-                        body
-                    );
-                    let _ = socket.write_all(resp.as_bytes()).await;
-                }
-            }
-        });
-
-        let creds = LeetCodeCredentials {
-            session_cookie: "test".to_string(),
-            csrf_token: "test".to_string(),
-        };
-        let client = LeetCodeClient::new(creds).unwrap();
-        let url = format!("http://{}/check", addr);
-
-        let res: Result<crate::models::SubmissionCheckResult> =
-            client.poll_check_internal(&url, 3, 10).await;
-
-        assert!(res.is_err());
-        let err = res.unwrap_err().to_string();
-        assert!(err.contains("Timed out after 3 attempts"));
-    }
-
-    #[tokio::test]
-    async fn test_poll_check_fails_fast_on_terminal_failure() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-
-        tokio::spawn(async move {
-            if let Ok((mut socket, _)) = listener.accept().await {
-                let mut buf = [0u8; 1024];
-                let _ = socket.read(&mut buf).await;
-                let body = r#"{"state":"FAILURE"}"#;
-                let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                );
-                let _ = socket.write_all(resp.as_bytes()).await;
-            }
-        });
-
-        let creds = LeetCodeCredentials {
-            session_cookie: "test".to_string(),
-            csrf_token: "test".to_string(),
-        };
-        let client = LeetCodeClient::new(creds).unwrap();
-        let url = format!("http://{}/check", addr);
-
-        let res: Result<crate::models::SubmissionCheckResult> =
-            client.poll_check_internal(&url, 5, 10).await;
-
-        assert!(res.is_err());
-        let err = res.unwrap_err().to_string();
-        assert!(err.contains("Submission judging failed with state: FAILURE"));
-    }
-
-    #[tokio::test]
-    async fn test_poll_check_succeeds_when_eventually_success() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-
-        tokio::spawn(async move {
-            let mut count = 0;
-            while let Ok((mut socket, _)) = listener.accept().await {
-                count += 1;
-                let mut buf = [0u8; 1024];
-                let _ = socket.read(&mut buf).await;
-                let body = if count == 1 {
-                    r#"{"state":"STARTED"}"#
-                } else {
-                    r#"{"state":"SUCCESS","status_msg":"Accepted"}"#
-                };
-                let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                );
-                let _ = socket.write_all(resp.as_bytes()).await;
-                if count >= 2 {
-                    break;
-                }
-            }
-        });
-
-        let creds = LeetCodeCredentials {
-            session_cookie: "test".to_string(),
-            csrf_token: "test".to_string(),
-        };
-        let client = LeetCodeClient::new(creds).unwrap();
-        let url = format!("http://{}/check", addr);
-
-        let res: Result<crate::models::SubmissionCheckResult> =
-            client.poll_check_internal(&url, 5, 10).await;
-
-        assert!(res.is_ok());
-        let result = res.unwrap();
-        assert_eq!(result.state, "SUCCESS");
-        assert_eq!(result.status_msg.as_deref(), Some("Accepted"));
-    }
-}
+mod tests;

@@ -22,7 +22,7 @@ use crate::{
         renderers::render_problem_row,
         screen::Screen,
         widgets::{
-            filter_state::{FilterState, TopicInputMode},
+            filter_state::{FilterState, SolvedFilter, TopicInputMode},
             premium_gate::PremiumGate,
             problem_table::ProblemTable,
             search_bar::SearchBar,
@@ -221,6 +221,10 @@ impl Screen for SelectionScreen {
                     self.input_mode = InputMode::TopicFilter;
                     self.filters.topics.mode = TopicInputMode::Normal;
                 }
+                KeyCode::Char('v') => {
+                    self.filters.cycle_solved_filter();
+                    self.apply_filters();
+                }
                 KeyCode::Char('o') => {
                     if let Some(i) = self.table.state.selected()
                         && !self.filtered_problems.is_empty()
@@ -400,6 +404,12 @@ impl SelectionScreen {
             _ => "",
         };
 
+        let solved_part = match self.filters.solved {
+            SolvedFilter::All => "",
+            SolvedFilter::Unsolved => "Unsolved",
+            SolvedFilter::Solved => "Solved",
+        };
+
         let topic_part = match self.filters.topics.selected_topics.len() {
             0 => String::new(),
             n => {
@@ -419,7 +429,13 @@ impl SelectionScreen {
             }
         };
 
-        format!(" Problems{}{} ", diff_part, topic_part)
+        let solved_part = if solved_part.is_empty() {
+            String::new()
+        } else {
+            format!(" ({solved_part})")
+        };
+
+        format!(" Problems{}{}{} ", diff_part, solved_part, topic_part)
     }
 }
 
@@ -443,6 +459,45 @@ mod tests {
             })
             .collect();
         SelectionScreen::new(Rc::from(problems.into_boxed_slice()), None)
+    }
+
+    #[test]
+    fn test_v_cycles_solved_filter() {
+        let problems = vec![
+            ProblemSummary {
+                id: 1,
+                acceptance: 0.0,
+                accepted: 0,
+                difficulty: 1,
+                slug: "solved".to_string(),
+                status: Some("ac".to_string()),
+                submitted: 1,
+                title: "Solved".to_string(),
+                is_paid: false,
+                topics: vec![],
+            },
+            ProblemSummary {
+                id: 2,
+                acceptance: 0.0,
+                accepted: 0,
+                difficulty: 1,
+                slug: "unsolved".to_string(),
+                status: Some("notac".to_string()),
+                submitted: 1,
+                title: "Unsolved".to_string(),
+                is_paid: false,
+                topics: vec![],
+            },
+        ];
+        let mut screen = SelectionScreen::new(Rc::from(problems.into_boxed_slice()), None);
+        let key_v = KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE);
+
+        screen.event_loop(&key_v);
+        assert_eq!(screen.filtered_problems, vec![1]);
+        screen.event_loop(&key_v);
+        assert_eq!(screen.filtered_problems, vec![0]);
+        screen.event_loop(&key_v);
+        assert_eq!(screen.filtered_problems, vec![0, 1]);
     }
 
     #[test]

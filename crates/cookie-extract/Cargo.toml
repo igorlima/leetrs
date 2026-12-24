@@ -15,14 +15,10 @@ directories = "6.0"
 hmac = "0.12"
 log = "0.4"
 pbkdf2 = "0.12"
-regex = "1.10"
 rusqlite = { version = "0.31", features = ["bundled"] }
 sha1 = "0.10"
 tempfile = "3.10"
 thiserror = "2.0"
-
-[target.'cfg(target_os = "macos")'.dependencies]
-security-framework = "2.11"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Security_Cryptography"] }

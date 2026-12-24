@@ -14,9 +14,9 @@ sidebar_position: 1
 
 | Subcommand                       | Arguments / Flags                                               | Purpose                                                                                                          |
 | -------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| [`auth`](./auth-and-status.md)   | —                                                               | Interactively authenticate via auto-detected browser (Chrome, Firefox, Brave, Edge, Arc) or cURL / Cookie header |
-| [`status`](./auth-and-status.md) | —                                                               | Display active authentication status and token previews                                                          |
-| [`config`](./config.md)             | `set <option> <value>` / `get`                                  | Persistently update or display configuration options                                                           |
+| [`auth`](./auth-and-status.md)   | —                                                               | Interactively authenticate via auto-detected browser (Chrome, Firefox, Brave, Edge, Arc) or cURL / Cookie header  |
+| [`status`](./auth-and-status.md) | —                                                               | Display active authentication status and token previews                                                           |
+| [`config`](./config.md)          | `set <option> <value>` / `get` / `list`                         | Persistently update, display, or list configuration options                                                       |
 | [`tui`](./tui.md)                | `[language]`                                                    | Launch interactive Ratatui terminal problem browser                                                              |
 | [`pick`](./pick.md)              | `<identifier>` `[language]` `[-p, --preview]` `[-b, --browser]` | Fetch problem description & stub, generate local files, and open editor                                          |
 | [`daily`](./daily.md)            | `[language]` `[-p, --preview]` `[-b, --browser]`                | Pick today's LeetCode Problem of the Day                                                                         |
@@ -29,14 +29,14 @@ sidebar_position: 1
 
 ## 🌐 Global Flags
 
-| Flag        | Short | Description                                           |
-| ----------- | ----- | ----------------------------------------------------- |
-| `--help`    | `-h`  | Print help information for `leetrs` or any subcommand |
-| `--version` | `-V`  | Print version information (`leetrs 1.2.2`)            |
-| `--editor` | — | Persistently set the editor command |
-| `--language` | — | Persistently set the default language |
-| `--show-description` | — | Persistently set whether descriptions open alongside code |
-| `--solutions-dir` | — | Persistently set the solutions directory |
+| Flag                 | Short | Description                                                    |
+| -------------------- | ----- | -------------------------------------------------------------- |
+| `--help`             | `-h`  | Print help information for `leetrs` or any subcommand         |
+| `--version`          | `-V`  | Print version information (`leetrs 1.2.2`)                    |
+| `--editor`           | —     | Persistently set the editor command                           |
+| `--language`         | —     | Persistently set the default language                         |
+| `--show-description` | —     | Persistently set whether descriptions open alongside code     |
+| `--solutions-dir`    | —     | Persistently set the solutions directory                      |
 
 ---
 

@@ -58,8 +58,14 @@ leetrs config set show_description false
 leetrs config set solutions_dir ~/leetcode
 ```
 
-Use `leetrs config get` to print the current configuration. The same values can be
-persisted with global flags:
+Use `leetrs config get` to print the current configuration. Use `leetrs config list`
+to list all configurable options:
+
+```bash
+leetrs config list
+```
+
+The same values can be persisted with global flags:
 
 ```bash
 leetrs --editor nvim --language python3 --show-description=true --solutions-dir ~/leetcode tui

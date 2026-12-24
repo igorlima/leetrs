@@ -27,14 +27,10 @@ impl CacheService {
     pub fn new() -> Self {
         let project_dirs = ProjectDirs::from("com", "shadowmkj", "leetrs")
             .expect("Failed to resolve OS data directory");
-        let data_dir = project_dirs.data_dir().to_path_buf();
-        if let Err(e) = fs::create_dir_all(&data_dir) {
-            eprintln!("❌ Failed to create data directory: {}", e);
-        }
-        Self { data_dir }
+        Self::with_dir(project_dirs.data_dir().to_path_buf())
     }
 
-    /// Creates a new [`CacheService`] targeting an explicit data directory.
+    /// Creates a [`CacheService`] with an explicit data directory path.
     pub fn with_dir(data_dir: PathBuf) -> Self {
         if let Err(e) = fs::create_dir_all(&data_dir) {
             eprintln!("❌ Failed to create data directory: {}", e);
@@ -95,6 +91,11 @@ impl CacheService {
         fs::write(self.path(name), content).map_err(EngineError::Io)
     }
 
+    /// Atomically writes raw string content to a named cache file.
+    pub fn write_raw_atomic(&self, name: &str, content: &str) -> Result<()> {
+        write_atomic(&self.path(name), content.as_bytes()).map_err(EngineError::Io)
+    }
+
     /// Removes cache files (`data.json` and `user.json`) from disk.
     ///
     /// Returns the list of paths that were deleted. Missing files are safely ignored.
@@ -122,9 +123,85 @@ fn stream_error(e: serde_json::Error) -> EngineError {
     }
 }
 
+/// Atomically writes content to a file by writing to a temporary file in the same
+/// directory and renaming it into place.
+pub fn write_atomic(target: &std::path::Path, content: &[u8]) -> std::io::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static ATOMIC_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    let parent = match target.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => std::path::Path::new("."),
+    };
+    if parent != std::path::Path::new(".") {
+        fs::create_dir_all(parent)?;
+    }
+
+    let filename = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("cache");
+    let count = ATOMIC_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = parent.join(format!(
+        ".{}.tmp-{}-{}-{}",
+        filename,
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos(),
+        count
+    ));
+
+    if let Err(e) = fs::write(&tmp_path, content) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e);
+    }
+    if let Err(e) = fs::rename(&tmp_path, target) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e);
+    }
+    Ok(())
+}
+
 impl Default for CacheService {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+pub(crate) struct TempTestDir(pub PathBuf);
+
+#[cfg(test)]
+impl TempTestDir {
+    pub fn new(prefix: &str) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let id = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "{}-{}-{}-{}",
+            prefix,
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos(),
+            id
+        ));
+        let _ = fs::create_dir_all(&path);
+        Self(path)
+    }
+
+    pub fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+impl Drop for TempTestDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
     }
 }
 
@@ -134,8 +211,8 @@ mod tests {
 
     #[test]
     fn read_and_write_round_trip_through_the_file() {
-        let data_dir = std::env::temp_dir().join(format!("leetrs-cache-{}", std::process::id()));
-        let cache = CacheService::with_dir(data_dir.clone());
+        let temp_dir = TempTestDir::new("leetrs-cache");
+        let cache = CacheService::with_dir(temp_dir.path().to_path_buf());
 
         assert!(cache.read::<Vec<u32>>("missing.json").unwrap().is_none());
 
@@ -145,7 +222,7 @@ mod tests {
             Some(vec![1, 2, 3])
         );
 
-        fs::write(data_dir.join("corrupt.json"), "not json").unwrap();
+        fs::write(temp_dir.path().join("corrupt.json"), "not json").unwrap();
         assert!(cache.read::<Vec<u32>>("corrupt.json").is_err());
 
         // Test clean() removes problems_path and user_path
@@ -162,8 +239,40 @@ mod tests {
         // Second clean() call on already cleaned cache returns empty list without error
         let removed_again = cache.clean().unwrap();
         assert!(removed_again.is_empty());
+    }
 
-        fs::remove_dir_all(data_dir).unwrap();
+    #[test]
+    fn test_write_atomic_and_write_raw_atomic() {
+        let temp_dir = TempTestDir::new("leetrs-atomic-test");
+        let cache = CacheService::with_dir(temp_dir.path().to_path_buf());
+        let target = temp_dir.path().join("atomic.txt");
+
+        // 1. Initial write
+        write_atomic(&target, b"initial content").unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "initial content");
+
+        // 2. Overwrite atomically
+        write_atomic(&target, b"updated content").unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "updated content");
+
+        // 3. Test CacheService write_raw_atomic
+        cache.write_raw_atomic("test.json", "{\"key\": 1}").unwrap();
+        assert_eq!(cache.read_raw("test.json").unwrap(), "{\"key\": 1}");
+
+        // 4. Failed rename (target is an existing directory) leaves no temp files behind
+        let dir_target = temp_dir.path().join("target_dir");
+        fs::create_dir(&dir_target).unwrap();
+        assert!(write_atomic(&dir_target, b"should fail").is_err());
+        let leftover_tmps: Vec<_> = fs::read_dir(temp_dir.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp-"))
+            .collect();
+        assert!(
+            leftover_tmps.is_empty(),
+            "expected no leftover temp files, found {:?}",
+            leftover_tmps
+        );
     }
 
     #[cfg(target_os = "linux")]

@@ -36,6 +36,7 @@ sidebar_position: 1
 | `2` | Filter by **Medium** difficulty |
 | `3` | Filter by **Hard** difficulty |
 | `4` | Clear difficulty filter (show all difficulties) |
+| `v` | Cycle solved filter (**Unsolved** / **Solved** / **All**) |
 | `t` | Open **Topic Overlay Filter Modal** |
 | `Tab` | Cycle focus between UI widgets |
 | `?` | Toggle interactive **Help Screen Overlay** |

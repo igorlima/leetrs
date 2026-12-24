@@ -308,6 +308,7 @@ When navigating the interactive TUI (`leetrs tui`), the following keybindings ar
 | `2`        | Medium Problems                                                                                                |
 | `3`        | Hard Problems                                                                                                  |
 | `4`        | All difficulties                                                                                               |
+| `v`        | Cycle solved filter (unsolved / solved / all)                                                                  |
 | `t`        | Open topic overlay filter modal (real-time topic search, `Ctrl+j`/`Ctrl+k` navigation, `Enter`/`Space` toggle) |
 | `Tab`      | Cycle focus between UI components                                                                              |
 | `?`        | Toggle interactive Help overlay                                                                                |

@@ -38,16 +38,22 @@ impl Config {
     pub fn new() -> Result<Self> {
         let config_path = get_config_file();
         if !config_path.exists() {
-            Self::default().save()?;
+            Self::default().save_to_path(&config_path)?;
         }
-        let config_data = fs::read_to_string(&config_path)
-            .with_context(|| format!("Failed to read config file at {:?}", config_path))?;
-        let parsed: Self = toml::from_str(&config_data).context("Failed to parse TOML config")?;
-        Ok(parsed)
+        Self::from_path(&config_path)
     }
 
     pub fn save(&self) -> Result<()> {
-        let config_path = get_config_file();
+        self.save_to_path(&get_config_file())
+    }
+
+    fn from_path(config_path: &Path) -> Result<Self> {
+        let config_data = fs::read_to_string(config_path)
+            .with_context(|| format!("Failed to read config file at {:?}", config_path))?;
+        toml::from_str(&config_data).context("Failed to parse TOML config")
+    }
+
+    fn save_to_path(&self, config_path: &Path) -> Result<()> {
         if let Some(parent) = config_path.parent() {
             fs::create_dir_all(parent)
                 .with_context(|| format!("Failed to create config directory at {:?}", parent))?;
@@ -55,7 +61,7 @@ impl Config {
 
         let config_data =
             toml::to_string_pretty(self).context("Failed to serialize config to TOML")?;
-        fs::write(&config_path, config_data)
+        fs::write(config_path, config_data)
             .with_context(|| format!("Failed to write config file at {:?}", config_path))?;
         Ok(())
     }
@@ -167,6 +173,21 @@ mod tests {
     }
 
     #[test]
+    fn config_round_trips_through_a_file() {
+        let path = std::env::temp_dir().join(format!("leetrs-config-{}.toml", std::process::id()));
+        let config = Config::default();
+
+        config.save_to_path(&path).unwrap();
+        let loaded = Config::from_path(&path).unwrap();
+        fs::remove_file(path).unwrap();
+
+        assert_eq!(loaded.editor, config.editor);
+        assert_eq!(loaded.language, config.language);
+        assert_eq!(loaded.show_description, config.show_description);
+        assert_eq!(loaded.solutions_dir, config.solutions_dir);
+    }
+
+    #[test]
     fn set_option_updates_and_validates_values() {
         let mut config = Config::default();
         config.set_option("editor", "code").unwrap();
@@ -180,5 +201,8 @@ mod tests {
         assert_eq!(config.solutions_dir, Some(PathBuf::from("~/leetcode")));
         assert!(config.set_option("language", "go").is_err());
         assert!(config.set_option("show_description", "maybe").is_err());
+        assert!(config.set_option("editor", "").is_err());
+        assert!(config.set_option("solutions_dir", "").is_err());
+        assert!(config.set_option("unknown", "value").is_err());
     }
 }

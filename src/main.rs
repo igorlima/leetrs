@@ -116,17 +116,7 @@ fn parse_identifier(s: &str) -> Result<Identifier, String> {
     }
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    let cli = Cli::parse();
-
-    let mut builder = env_logger::Builder::from_default_env();
-    if cli.verbose {
-        builder.filter_level(log::LevelFilter::Debug);
-    }
-    let _ = builder.try_init();
-
-    let mut config = Config::new().expect("Error parsing config file");
+fn apply_config_overrides(mut config: Config, cli: &Cli, persist: bool) -> anyhow::Result<Config> {
     let has_overrides = cli.editor.is_some()
         || cli.config_language.is_some()
         || cli.show_description.is_some()
@@ -156,9 +146,43 @@ async fn main() -> anyhow::Result<()> {
             )
             .map_err(anyhow::Error::msg)?;
     }
-    if has_overrides {
+    if has_overrides && persist {
         config.save()?;
     }
+    Ok(config)
+}
+
+fn handle_config_command(command: &ConfigCommands) {
+    match command {
+        ConfigCommands::Set { option, value } => {
+            if let Err(e) = commands::handle_config_set(option, value) {
+                eprintln!("❌ {}", e);
+            }
+        }
+        ConfigCommands::Get => {
+            if let Err(e) = commands::handle_config_get() {
+                eprintln!("❌ {}", e);
+            }
+        }
+        ConfigCommands::List => commands::handle_config_list(),
+    }
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let cli = Cli::parse();
+
+    let mut builder = env_logger::Builder::from_default_env();
+    if cli.verbose {
+        builder.filter_level(log::LevelFilter::Debug);
+    }
+    let _ = builder.try_init();
+
+    let config = apply_config_overrides(
+        Config::new().expect("Error parsing config file"),
+        &cli,
+        true,
+    )?;
     CONFIG.set(config).expect("Config already initialized");
 
     match &cli.command {
@@ -210,19 +234,7 @@ async fn main() -> anyhow::Result<()> {
                 eprintln!("❌ {}", e);
             }
         }
-        Some(Commands::Config { command }) => match command {
-            ConfigCommands::Set { option, value } => {
-                if let Err(e) = commands::handle_config_set(option, value) {
-                    eprintln!("❌ {}", e);
-                }
-            }
-            ConfigCommands::Get => {
-                if let Err(e) = commands::handle_config_get() {
-                    eprintln!("❌ {}", e);
-                }
-            }
-            ConfigCommands::List => commands::handle_config_list(),
-        },
+        Some(Commands::Config { command }) => handle_config_command(command),
         None => commands::open_tui(&None).await,
     };
 
@@ -459,6 +471,44 @@ mod tests {
         assert_eq!(cli.show_description, Some(false));
         assert_eq!(cli.solutions_dir, Some(PathBuf::from("~/leetcode")));
         assert!(matches!(cli.command, Some(Commands::Tui { .. })));
+    }
+
+    #[test]
+    fn test_apply_config_overrides() {
+        let cli = Cli::try_parse_from([
+            "leetrs",
+            "--editor",
+            "code",
+            "--language",
+            "rust",
+            "--show-description=false",
+            "--solutions-dir",
+            "~/leetcode",
+            "tui",
+        ])
+        .unwrap();
+
+        let config = apply_config_overrides(Config::default(), &cli, false).unwrap();
+        assert_eq!(config.editor.as_deref(), Some("code"));
+        assert_eq!(config.language.as_deref(), Some("rust"));
+        assert_eq!(config.show_description, Some(false));
+        assert_eq!(config.solutions_dir, Some(PathBuf::from("~/leetcode")));
+    }
+
+    #[test]
+    fn test_apply_config_overrides_rejects_invalid_values() {
+        let cli = Cli::try_parse_from(["leetrs", "--language", "go", "tui"]).unwrap();
+        assert!(apply_config_overrides(Config::default(), &cli, false).is_err());
+    }
+
+    #[test]
+    fn test_handle_config_command_dispatches() {
+        handle_config_command(&ConfigCommands::List);
+        handle_config_command(&ConfigCommands::Get);
+        handle_config_command(&ConfigCommands::Set {
+            option: "language".to_string(),
+            value: "unsupported".to_string(),
+        });
     }
 
     #[test]

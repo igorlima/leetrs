@@ -666,4 +666,18 @@ mod tests {
 
         let _ = fs::remove_dir_all(&temp_dir);
     }
+
+    #[test]
+    fn test_config_handlers() {
+        assert!(handle_config_get().is_ok());
+        assert!(handle_config_set("language", "unsupported").is_err());
+        let config_path = get_config_file();
+        let original_config = fs::read(&config_path).ok();
+        assert!(handle_config_set("editor", "code").is_ok());
+        match original_config {
+            Some(contents) => fs::write(&config_path, contents).unwrap(),
+            None => fs::remove_file(config_path).unwrap(),
+        }
+        handle_config_list();
+    }
 }

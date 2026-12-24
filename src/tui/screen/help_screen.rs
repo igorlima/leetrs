@@ -78,6 +78,12 @@ impl Screen for HelpScreen {
                 help_area.width,
             ),
             create_split_item(
+                "v",
+                "Cycle solved filter (Unsolved / Solved / All)",
+                Color::Green,
+                help_area.width,
+            ),
+            create_split_item(
                 "Ctrl+j / Ctrl+k",
                 "Move selection while searching",
                 Color::Green,

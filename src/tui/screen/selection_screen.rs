@@ -22,7 +22,7 @@ use crate::{
         renderers::render_problem_row,
         screen::Screen,
         widgets::{
-            filter_state::{FilterState, TopicInputMode},
+            filter_state::{FilterState, SolvedFilter, TopicInputMode},
             premium_gate::PremiumGate,
             problem_table::ProblemTable,
             search_bar::SearchBar,
@@ -404,9 +404,10 @@ impl SelectionScreen {
             _ => "",
         };
 
-        let solved_part = match self.filters.solved_filter_label() {
-            "All" => "",
-            label => label,
+        let solved_part = match self.filters.solved {
+            SolvedFilter::All => "",
+            SolvedFilter::Unsolved => "Unsolved",
+            SolvedFilter::Solved => "Solved",
         };
 
         let topic_part = match self.filters.topics.selected_topics.len() {

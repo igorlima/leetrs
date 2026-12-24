@@ -223,11 +223,14 @@ leetrs config get
 leetrs config list
 ```
 
-The same values can be persisted with global flags, for example:
+The same values can be overridden for a single invocation with global flags,
+for example:
 
 ```bash
 leetrs --editor nvim --language python3 --show-description=true --solutions-dir ~/leetcode tui
 ```
+
+Use `config set` when the change should be saved to `config.toml`.
 
 ---
 

@@ -37,7 +37,7 @@ leetrs config list
 
 This lists every option that can be changed with `config set`.
 
-## Persistent global flags
+## One-shot global overrides
 
 The same settings can be changed while running another command:
 
@@ -45,3 +45,6 @@ The same settings can be changed while running another command:
 leetrs --editor nvim --language python3 --show-description=true \
   --solutions-dir ~/leetcode tui
 ```
+
+These flags apply only to the current invocation. Use `config set` when the
+change should be saved to `config.toml`.

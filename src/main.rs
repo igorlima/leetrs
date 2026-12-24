@@ -21,16 +21,16 @@ struct Cli {
     #[arg(short, long, global = true)]
     verbose: bool,
 
-    /// Persistently override the editor command
+    /// Override the editor command for this invocation
     #[arg(long, global = true)]
     editor: Option<String>,
-    /// Persistently override the default language
+    /// Override the default language for this invocation
     #[arg(long = "language", global = true, id = "config_language")]
     config_language: Option<String>,
-    /// Persistently override whether descriptions open alongside code
+    /// Override whether descriptions open alongside code for this invocation
     #[arg(long, global = true)]
     show_description: Option<bool>,
-    /// Persistently override the solutions directory
+    /// Override the solutions directory for this invocation
     #[arg(long, global = true)]
     solutions_dir: Option<PathBuf>,
 
@@ -116,11 +116,7 @@ fn parse_identifier(s: &str) -> Result<Identifier, String> {
     }
 }
 
-fn apply_config_overrides(mut config: Config, cli: &Cli, persist: bool) -> anyhow::Result<Config> {
-    let has_overrides = cli.editor.is_some()
-        || cli.config_language.is_some()
-        || cli.show_description.is_some()
-        || cli.solutions_dir.is_some();
+fn apply_config_overrides(mut config: Config, cli: &Cli) -> anyhow::Result<Config> {
     if let Some(editor) = cli.editor.as_deref() {
         config
             .set_option("editor", editor)
@@ -145,9 +141,6 @@ fn apply_config_overrides(mut config: Config, cli: &Cli, persist: bool) -> anyho
                     .ok_or_else(|| anyhow::anyhow!("solutions_dir must be valid UTF-8"))?,
             )
             .map_err(anyhow::Error::msg)?;
-    }
-    if has_overrides && persist {
-        config.save()?;
     }
     Ok(config)
 }
@@ -178,11 +171,7 @@ async fn main() -> anyhow::Result<()> {
     }
     let _ = builder.try_init();
 
-    let config = apply_config_overrides(
-        Config::new().expect("Error parsing config file"),
-        &cli,
-        true,
-    )?;
+    let config = apply_config_overrides(Config::new().expect("Error parsing config file"), &cli)?;
     CONFIG.set(config).expect("Config already initialized");
 
     match &cli.command {
@@ -488,7 +477,7 @@ mod tests {
         ])
         .unwrap();
 
-        let config = apply_config_overrides(Config::default(), &cli, false).unwrap();
+        let config = apply_config_overrides(Config::default(), &cli).unwrap();
         assert_eq!(config.editor.as_deref(), Some("code"));
         assert_eq!(config.language.as_deref(), Some("rust"));
         assert_eq!(config.show_description, Some(false));
@@ -498,7 +487,7 @@ mod tests {
     #[test]
     fn test_apply_config_overrides_rejects_invalid_values() {
         let cli = Cli::try_parse_from(["leetrs", "--language", "go", "tui"]).unwrap();
-        assert!(apply_config_overrides(Config::default(), &cli, false).is_err());
+        assert!(apply_config_overrides(Config::default(), &cli).is_err());
     }
 
     #[test]

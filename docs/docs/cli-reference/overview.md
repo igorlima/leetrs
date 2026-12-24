@@ -33,10 +33,10 @@ sidebar_position: 1
 | -------------------- | ----- | -------------------------------------------------------------- |
 | `--help`             | `-h`  | Print help information for `leetrs` or any subcommand         |
 | `--version`          | `-V`  | Print version information (`leetrs 1.2.2`)                    |
-| `--editor`           | —     | Persistently set the editor command                           |
-| `--language`         | —     | Persistently set the default language                         |
-| `--show-description` | —     | Persistently set whether descriptions open alongside code     |
-| `--solutions-dir`    | —     | Persistently set the solutions directory                      |
+| `--editor`           | —     | Override the editor command for this invocation                |
+| `--language`         | —     | Override the default language for this invocation              |
+| `--show-description` | —     | Override description display for this invocation               |
+| `--solutions-dir`    | —     | Override the solutions directory for this invocation            |
 
 ---
 

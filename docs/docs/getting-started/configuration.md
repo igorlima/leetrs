@@ -65,11 +65,13 @@ to list all configurable options:
 leetrs config list
 ```
 
-The same values can be persisted with global flags:
+The same values can be overridden for a single invocation with global flags:
 
 ```bash
 leetrs --editor nvim --language python3 --show-description=true --solutions-dir ~/leetcode tui
 ```
+
+Use `config set` when the change should be saved to `config.toml`.
 
 Supported `language` values are `rust`, `python3`, `pythondata`, `mysql`,
 `postgresql`, and `javascript`. The `show_description` value must be `true` or
